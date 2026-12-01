@@ -139,3 +139,25 @@ class EducationMutationAuthorizationTests(TestCase):
                 response = self.client.get(reverse(route_name))
                 self.assertEqual(response.status_code, 302)
                 self.assertTrue(response.url.startswith("/admin/login/"))
+
+class InstructorDirectoryLinkTests(TestCase):
+    def test_external_search_link_encodes_surname_and_isolates_new_tab(self):
+        Instructor.objects.create(
+            first_name="Avery",
+            last_name="O'Connor & Sons",
+            email="avery@example.test",
+            phone="+12025550101",
+            title="Class Instructor",
+            slug="avery-oconnor-sons",
+        )
+
+        response = self.client.get(reverse("Education:instructor-list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            'href="https://www.trinityrocks.com/staff?search=O%27Connor%20%26%20Sons"',
+        )
+        self.assertContains(response, 'target="_blank" rel="noopener noreferrer"')
+        self.assertContains(response, 'href="mailto:avery@example.test"')
+
