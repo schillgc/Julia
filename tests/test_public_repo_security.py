@@ -48,9 +48,9 @@ class PublicRepositorySecurityTests(unittest.TestCase):
                     "This SQLite-only project is for local development.",
                     source,
                 )
-                self.assertRegex(
+                self.assertIn(
+                    "if not DEBUG:\\n    raise ImproperlyConfigured(",
                     source,
-                    r"if not DEBUG:\\s+raise ImproperlyConfigured\\(",
                 )
                 self.assertIn("DATABASES = {", source)
 
