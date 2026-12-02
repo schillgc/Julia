@@ -49,7 +49,7 @@ class PublicRepositorySecurityTests(unittest.TestCase):
                     source,
                 )
                 self.assertIn(
-                    "if not DEBUG:\\n    raise ImproperlyConfigured(",
+                    "if not DEBUG:\n    raise ImproperlyConfigured(",
                     source,
                 )
                 self.assertIn("DATABASES = {", source)
