@@ -1,4 +1,3 @@
-from address.models import Locality, State
 from django.db import models
 from django.urls import reverse
 from django.utils.text import slugify
@@ -15,8 +14,18 @@ class Job(models.Model):
                                blank=True)
     slug = models.SlugField(blank=True, null=True)
 
-    job_sight_city = Locality.name
-    job_sight_state = State.code
+    job_site_city = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        verbose_name="Job Site City",
+    )
+    job_site_state = models.CharField(
+        max_length=2,
+        blank=True,
+        default="",
+        verbose_name="Job Site State",
+    )
     remote = models.BooleanField(verbose_name="Remote",
                                  default=False)
     active = models.BooleanField(verbose_name="Actively Seeking This Position",
