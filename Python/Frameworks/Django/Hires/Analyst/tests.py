@@ -60,6 +60,22 @@ class HiresViewTests(TestCase):
         self.assertContains(index_response, "Private Example Employer")
         self.assertContains(detail_response, "Private Example Employer")
 
+    def test_staff_job_detail_displays_persisted_city_and_state(self):
+        job = Job.objects.create(
+            company="Location Example Employer",
+            title="Field Engineer",
+            job_site_city="Louisville",
+            job_site_state="KY",
+        )
+        self.client.force_login(self.staff_user)
+
+        response = self.client.get(
+            reverse("Analyst:detail", kwargs={"slug": job.slug})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Louisville, KY")
+
     def test_staff_list_view_returns_an_empty_list_when_no_jobs_exist(self):
         Job.objects.all().delete()
         self.client.force_login(self.staff_user)
