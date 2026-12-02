@@ -23,7 +23,37 @@ DJANGO_SETTINGS = [
 ]
 
 
+SQLITE_ONLY_DJANGO_SETTINGS = [
+    "Python/Frameworks/Django/Hires/Hires/settings.py",
+    "Python/Frameworks/Django/Inventory/summit/summit/settings.py",
+    "Python/Frameworks/Django/Job Analyzer/jobanalyzer/jobanalyzer/settings.py",
+    "Python/Frameworks/Django/KDF/KDF/settings.py",
+    "Python/Frameworks/Django/Polls/mysite/mysite/settings.py",
+    "Python/Frameworks/Django/UICalendar/ui_calendar/ui_calendar/settings.py",
+    "Python/Frameworks/Django/Vintage Print and Distribution/automation/automation/settings.py",
+    "Python/Frameworks/Django/semmLaw/semmlaw/semmlaw/settings.py",
+    "Python/Frameworks/Django/Gymkhana Stampede/KDF/KDF/settings.py",
+    "Python/Frameworks/Django/Men's Outfit Predictor/OutfitPredictor/OutfitPredictor/settings.py",
+    "Python/Console Apps/Utilities/Men's Outfit Predictor/OutfitPredictor/OutfitPredictor/settings.py",
+]
+
+
 class PublicRepositorySecurityTests(unittest.TestCase):
+    def test_sqlite_only_django_projects_refuse_non_debug_startup(self):
+        for relative_path in SQLITE_ONLY_DJANGO_SETTINGS:
+            with self.subTest(path=relative_path):
+                source = (ROOT / relative_path).read_text(encoding="utf-8")
+                self.assertIn("if not DEBUG:", source)
+                self.assertIn(
+                    "This SQLite-only project is for local development.",
+                    source,
+                )
+                self.assertIn(
+                    "if not DEBUG:\n    raise ImproperlyConfigured(",
+                    source,
+                )
+                self.assertIn("DATABASES = {", source)
+
     def test_vintage_address_records_require_staff_and_route_parameters_match(self):
         project = "Python/Frameworks/Django/Vintage Print and Distribution/automation/"
         settings = (ROOT / project / "automation/settings.py").read_text(encoding="utf-8")

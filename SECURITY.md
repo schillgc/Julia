@@ -25,6 +25,10 @@ Some credentials and private values were present in older commits of this public
 
 This repository's visibility cannot be changed through the connected GitHub operations available in this workspace. Because historical secrets and private data were committed, switch the repository to **private** in GitHub repository Settings before further public distribution. This commit does not rewrite history or remove existing copies.
 
+## SQLite-only Django prototypes
+
+Several older Django projects currently have only a SQLite database configuration and no managed production database backend: Hires, Inventory, Job Analyzer, KDF, Polls, UI Calendar, Vintage Print and Distribution, semmLaw, the archived Gymkhana Stampede copy, and both Outfit Predictor copies. Their settings now refuse startup when `DEBUG=false`; keep them in local development or CI until a managed PostgreSQL backend, TLS, backup/restore, and deployment checks have been implemented and tested. CI explicitly enables debug mode and uses disposable database paths for the Django applications it tests. Do not override this guard as a way to deploy them.
+
 ## Verification scope
 
 The security workflow checks the current source tree for the exposed credential patterns and validates the environment-based settings contracts. It does not certify every legacy application, its dependencies, third-party service configuration, data model, or production deployment. Validate each application independently before deploying it.
