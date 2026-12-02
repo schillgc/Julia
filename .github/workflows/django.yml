@@ -110,6 +110,9 @@ jobs:
       - name: Run Django system checks
         working-directory: Python/Frameworks/Django/Hires
         run: python manage.py check
+      - name: Verify migrations match the Hires models
+        working-directory: Python/Frameworks/Django/Hires
+        run: python manage.py makemigrations --check --dry-run
       - name: Apply migrations to the disposable CI database
         working-directory: Python/Frameworks/Django/Hires
         env:
