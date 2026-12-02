@@ -106,6 +106,13 @@ WSGI_APPLICATION = 'semmlaw.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/3.2/ref/settings/#databases
 
+# This project currently has no managed database backend. Keep it local-only.
+if not DEBUG:
+    raise ImproperlyConfigured(
+        "This SQLite-only project is for local development. Configure and test a managed "
+        "PostgreSQL backend before starting with DEBUG=false."
+    )
+
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
