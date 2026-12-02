@@ -28,7 +28,7 @@ Created by [Gavin Schilling](https://about.me/gavinschilling).
 
 ## Working with the projects
 
-Each project may have its own dependencies and run instructions. Check the project directory for its `README`, dependency manifest, and entry point before installing packages or running it. Avoid installing dependencies globally; use a project-specific virtual environment where applicable.
+Each project may have its own dependencies and run instructions. Check the project directory for its `README`, dependency manifest, and entry point before installing packages or running it. Avoid installing dependencies globally; use a project-specific virtual environment where applicable. Several legacy Django examples are SQLite-only local prototypes and deliberately refuse startup with `DEBUG=false`; they are not production deployment targets until a managed database backend and deployment controls have been added and tested.
 
 For Jupyter notebooks, install Jupyter in the relevant environment and open the notebook from its project directory.
 
