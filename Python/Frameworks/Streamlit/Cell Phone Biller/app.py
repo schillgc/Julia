@@ -1,16 +1,17 @@
 # app.py
-import streamlit as st
-import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
-from datetime import date, datetime
 import json
 import os
 import io
 import functools
-from typing import Dict, List, Optional
-from pathlib import Path
 import logging
+from datetime import date, datetime
+from typing import Dict, List, Optional, Tuple, Any, Callable, Union
+
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+from pathlib import Path
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -28,6 +29,14 @@ st.set_page_config(
 CONFIG_FILE = os.environ.get("TMOBILE_CONFIG_FILE", "tmobile_config.json")
 ALLOWED_TOTAL_DEVIATION = 0.01  # Allow 1 cent deviation due to floating point math
 
+# Type aliases for configuration structure
+ConfigDict = Dict[str, Any]
+FamilyMemberConfig = Dict[str, Union[str, float, List[str]]]
+PlanGroupConfig = Dict[str, Union[str, float, List[str]]]
+DiscountConfig = Dict[str, Union[str, float, List[str]]]
+EquipmentConfig = Dict[str, Union[str, float]]
+ProtectionPlanConfig = Dict[str, Union[str, float]]
+PlanFeatureConfig = Dict[str, Union[str, float]]
 
 class ConfigurationError(Exception):
     """Custom exception for configuration errors"""
@@ -42,17 +51,29 @@ class ValidationError(Exception):
 class TMobileBillCalculator:
     """Calculator for T-Mobile family bill distribution with validation and persistence"""
 
-    def __init__(self, config_file: str = CONFIG_FILE):
-        self.config_file = config_file
+    def __init__(self, config_file: str = CONFIG_FILE) -> None:
+        self.config_file: str = config_file
         self.load_configuration()
         self.validate_initial_config()
 
-    def load_configuration(self):
+    # Configuration attribute types
+    family_members: List[str]
+    phone_numbers: Dict[str, str]
+    plan_groups: Dict[str, PlanGroupConfig]
+    discounts_config: DiscountConfig
+    equipment_config: EquipmentConfig
+    protection_plans: Dict[str, ProtectionPlanConfig]
+    plan_features: Dict[str, PlanFeatureConfig]
+    one_time_charges: Dict[str, float]
+    expected_total_bill: Optional[float]
+
+    def load_configuration(self) -> None:
         """Load configuration from JSON file or create default"""
         try:
-            if Path(self.config_file).exists():
+            config_path = Path(self.config_file)
+            if config_path.exists():
                 with open(self.config_file, 'r') as f:
-                    config = json.load(f)
+                    config: ConfigDict = json.load(f)
                 logger.info("Configuration loaded from file")
             else:
                 config = self.get_default_config()
@@ -68,40 +89,40 @@ class TMobileBillCalculator:
             config = self.get_default_config()
             self._apply_configuration(config)
 
-    def get_default_config(self) -> Dict:
+    def get_default_config(self) -> ConfigDict:
         """Return a synthetic, non-personal starter configuration."""
         return {
             "family_members": ["Line A", "Line B"],
             "phone_numbers": {"Line A": "Not configured", "Line B": "Not configured"},
             "plan_groups": {
-                "group_one": {"members": ["Line A"], "total_cost": 50.00},
-                "group_two": {"members": ["Line B"], "total_cost": 40.00}
+                "group_one": {"members": ["Line A"], "total_cost": 50.0, "cost_per_member": 50.0},
+                "group_two": {"members": ["Line B"], "total_cost": 40.0, "cost_per_member": 40.0}
             },
             "discounts_config": {
-                "auto_pay": 0.00,
-                "legacy_tmobile_perk": 0.00,
+                "auto_pay": 0.0,
+                "legacy_tmobile_perk": 0.0,
                 "legacy_tmobile_perk_members": [],
-                "line_on_us": 0.00,
+                "line_on_us": 0.0,
                 "line_on_us_members": []
             },
             "equipment_config": {
-                "iphone_16_installment": 0.00,
-                "accessories_installment": 0.00,
+                "iphone_16_installment": 0.0,
+                "accessories_installment": 0.0,
                 "iphone_16_assigned_to": "Line A",
                 "accessories_assigned_to": "Line A"
             },
             "protection_plans": {
-                "protection_360_tier5": 0.00,
+                "protection_360_tier5": 0.0,
                 "protected_members": []
             },
             "plan_features": {
-                "unlimited_plus": {"cost": 0.00, "assigned_to": "Line A"}
+                "unlimited_plus": {"cost": 0.0, "assigned_to": "Line A"}
             },
             "one_time_charges": {},
             "expected_total_bill": None
         }
 
-    def _apply_configuration(self, config: Dict):
+    def _apply_configuration(self, config: ConfigDict) -> None:
         """Apply configuration to instance variables with validation"""
         try:
             self.family_members = config["family_members"]
@@ -111,9 +132,9 @@ class TMobileBillCalculator:
             self.equipment_config = config["equipment_config"]
             self.protection_plans = config["protection_plans"]
             self.plan_features = config["plan_features"]
-            self.one_time_charges = config["one_time_charges"]
+            self.one_time_charges = config.get("one_time_charges", {})
             configured_total = config.get("expected_total_bill")
-            self.expected_total_bill = (
+            self.expected_total_bill: Optional[float] = (
                 None if configured_total in (None, "") else float(configured_total)
             )
             if self.expected_total_bill is not None and self.expected_total_bill < 0:
@@ -122,7 +143,7 @@ class TMobileBillCalculator:
             # Derive per-member plan costs from the supplied local configuration.
             for group_name in ("group_one", "group_two"):
                 group = self.plan_groups[group_name]
-                members = group["members"]
+                members: List[str] = group["members"]
                 if not members:
                     raise ConfigurationError(f"{group_name} must contain at least one member")
                 group["cost_per_member"] = float(group["total_cost"]) / len(members)
@@ -130,11 +151,11 @@ class TMobileBillCalculator:
         except KeyError as e:
             raise ConfigurationError(f"Missing required configuration key: {e}")
 
-    def save_configuration(self, config: Optional[Dict] = None):
+    def save_configuration(self, config: Optional[ConfigDict] = None) -> None:
         """Save current configuration to file"""
         try:
             if config is None:
-                config = {
+                config: ConfigDict = {
                     "family_members": self.family_members,
                     "phone_numbers": self.phone_numbers,
                     "plan_groups": self.plan_groups,
@@ -154,9 +175,9 @@ class TMobileBillCalculator:
             logger.error(f"Error saving configuration: {e}")
             raise ConfigurationError(f"Failed to save configuration: {e}")
 
-    def validate_initial_config(self):
+    def validate_initial_config(self) -> None:
         """Validate initial configuration"""
-        errors = []
+        errors: List[str] = []
 
         # Check all family members have phone numbers
         for member in self.family_members:
@@ -175,7 +196,7 @@ class TMobileBillCalculator:
     @functools.lru_cache(maxsize=1)
     def calculate_all_bills(self) -> Dict[str, Dict[str, float]]:
         """Calculate T-Mobile bills for all family members with caching"""
-        all_bills = {}
+        all_bills: Dict[str, Dict[str, float]] = {}
         for member in self.family_members:
             all_bills[member] = self.calculate_member_bill(member)
 
@@ -188,22 +209,22 @@ class TMobileBillCalculator:
             raise ValueError(f"Unknown family member: {family_member}")
 
         try:
-            base_plan = self._calculate_base_plan_cost(family_member)
-            discounts = self.calculate_discounts(family_member)
-            equipment = self._calculate_equipment_charges(family_member)
-            protection = self._calculate_protection_plans(family_member)
-            plan_features = self._calculate_plan_features(family_member)
-            one_time_charges = self._calculate_one_time_charges(family_member)
+            base_plan: float = self._calculate_base_plan_cost(family_member)
+            discounts: float = self.calculate_discounts(family_member)
+            equipment: float = self._calculate_equipment_charges(family_member)
+            protection: float = self._calculate_protection_plans(family_member)
+            plan_features: float = self._calculate_plan_features(family_member)
+            one_time_charges: float = self._calculate_one_time_charges(family_member)
 
             # Calculate final charges - FIXED: Apply discounts to base plan
-            final_base_plan = max(0, base_plan - discounts)
-            plans_and_services = final_base_plan + plan_features
-            total_charges = (plans_and_services + equipment + protection + one_time_charges)
+            final_base_plan: float = max(0, base_plan - discounts)
+            plans_and_services: float = final_base_plan + plan_features
+            total_charges: float = (plans_and_services + equipment + protection + one_time_charges)
 
             # Ensure no negative totals
             if total_charges < 0:
                 logger.warning(f"Negative total for {family_member}: {total_charges}")
-                total_charges = 0
+                total_charges = 0.0
 
             return {
                 "base_plan": final_base_plan,  # This is after discounts
@@ -231,51 +252,54 @@ class TMobileBillCalculator:
 
     def calculate_discounts(self, family_member: str) -> float:
         """Calculate applicable T-Mobile discounts for a family member"""
-        total_discount = 0.0
+        total_discount: float = 0.0
 
         # T-Mobile AutoPay discount for everyone
-        total_discount += self.discounts_config["auto_pay"]
+        total_discount += float(self.discounts_config["auto_pay"])
 
         # Optional member assignments come from the local configuration.
-        if family_member in self.discounts_config.get("legacy_tmobile_perk_members", []):
-            total_discount += self.discounts_config["legacy_tmobile_perk"]
+        legacy_perk_members: List[str] = self.discounts_config.get("legacy_tmobile_perk_members", [])
+        if family_member in legacy_perk_members:
+            total_discount += float(self.discounts_config["legacy_tmobile_perk"])
 
-        if family_member in self.discounts_config.get("line_on_us_members", []):
-            total_discount += self.discounts_config["line_on_us"]
+        line_on_us_members: List[str] = self.discounts_config.get("line_on_us_members", [])
+        if family_member in line_on_us_members:
+            total_discount += float(self.discounts_config["line_on_us"])
 
         return total_discount
 
     def _calculate_equipment_charges(self, family_member: str) -> float:
         """Calculate T-Mobile equipment charges for a family member"""
-        equipment_charge = 0.0
+        equipment_charge: float = 0.0
 
         # iPhone 16 installment
         if family_member == self.equipment_config["iphone_16_assigned_to"]:
-            equipment_charge += self.equipment_config["iphone_16_installment"]
+            equipment_charge += float(self.equipment_config["iphone_16_installment"])
 
         # Accessories installment
         if family_member == self.equipment_config["accessories_assigned_to"]:
-            equipment_charge += self.equipment_config["accessories_installment"]
+            equipment_charge += float(self.equipment_config["accessories_installment"])
 
         return equipment_charge
 
     def _calculate_protection_plans(self, family_member: str) -> float:
         """Calculate T-Mobile protection plan charges for a family member"""
-        if family_member in self.protection_plans["protected_members"]:
-            return self.protection_plans["protection_360_tier5"]
+        protected_members: List[str] = self.protection_plans["protected_members"]
+        if family_member in protected_members:
+            return float(self.protection_plans["protection_360_tier5"])
         return 0.0
 
     def _calculate_plan_features(self, family_member: str) -> float:
         """Calculate T-Mobile plan features (not protection)"""
         if family_member == self.plan_features["unlimited_plus"]["assigned_to"]:
-            return self.plan_features["unlimited_plus"]["cost"]
+            return float(self.plan_features["unlimited_plus"]["cost"])
         return 0.0
 
     def _calculate_one_time_charges(self, family_member: str) -> float:
         """Calculate one-time charges for a family member"""
-        return self.one_time_charges.get(family_member, 0.0)
+        return float(self.one_time_charges.get(family_member, 0.0))
 
-    def validate_totals(self, all_bills: Dict[str, Dict[str, float]]):
+    def validate_totals(self, all_bills: Dict[str, Dict[str, float]]) -> None:
         """Validate that all components sum to expected totals"""
         try:
             if self.expected_total_bill is None:
@@ -283,16 +307,16 @@ class TMobileBillCalculator:
                 return
 
             # Calculate expected components from bill
-            total_base_plan = sum(bill['base_plan'] for bill in all_bills.values())
-            total_equipment = sum(bill['equipment'] for bill in all_bills.values())
-            total_protection = sum(bill['protection'] for bill in all_bills.values())
-            total_plan_features = sum(bill['plan_features'] for bill in all_bills.values())
-            total_one_time = sum(bill['one_time_charges'] for bill in all_bills.values())
+            total_base_plan: float = sum(bill['base_plan'] for bill in all_bills.values())
+            total_equipment: float = sum(bill['equipment'] for bill in all_bills.values())
+            total_protection: float = sum(bill['protection'] for bill in all_bills.values())
+            total_plan_features: float = sum(bill['plan_features'] for bill in all_bills.values())
+            total_one_time: float = sum(bill['one_time_charges'] for bill in all_bills.values())
 
-            calculated_total = total_base_plan + total_equipment + total_protection + total_plan_features + total_one_time
+            calculated_total: float = total_base_plan + total_equipment + total_protection + total_plan_features + total_one_time
 
             if abs(calculated_total - self.expected_total_bill) > ALLOWED_TOTAL_DEVIATION:
-                error_msg = (
+                error_msg: str = (
                     f"Total bill validation failed:\n"
                     f"  Calculated: ${calculated_total:.2f}\n"
                     f"  Expected: ${self.expected_total_bill:.2f}\n"
@@ -316,11 +340,11 @@ class TMobileBillCalculator:
     def export_to_csv(self, all_bills: Dict[str, Dict[str, float]]) -> str:
         """Export bill data to CSV format"""
         try:
-            data = []
+            data: List[Dict[str, Union[str, float]]] = []
             for member, bill in all_bills.items():
-                row = {
+                row: Dict[str, Union[str, float]] = {
                     'Member': member,
-                    'Phone Number': self.phone_numbers[member],
+                    'Phone Number': self.phone_numbers.get(member, ''),
                     'Base Plan': bill['base_plan'],
                     'Discounts': bill['discounts'],
                     'Plan Features': bill['plan_features'],
@@ -332,7 +356,7 @@ class TMobileBillCalculator:
                 data.append(row)
 
             df = pd.DataFrame(data)
-            csv_data = df.to_csv(index=False)
+            csv_data: str = df.to_csv(index=False)
             return csv_data
 
         except Exception as e:
@@ -342,11 +366,11 @@ class TMobileBillCalculator:
     def export_to_excel(self, all_bills: Dict[str, Dict[str, float]]) -> bytes:
         """Export bill data to Excel format"""
         try:
-            data = []
+            data: List[Dict[str, Union[str, float]]] = []
             for member, bill in all_bills.items():
-                row = {
+                row: Dict[str, Union[str, float]] = {
                     'Member': member,
-                    'Phone Number': self.phone_numbers[member],
+                    'Phone Number': self.phone_numbers.get(member, ''),
                     'Base Plan': bill['base_plan'],
                     'Discounts': bill['discounts'],
                     'Plan Features': bill['plan_features'],
@@ -367,12 +391,12 @@ class TMobileBillCalculator:
             # Auto-adjust column widths
             worksheet = output.sheets['T-Mobile Bills']
             for i, col in enumerate(df.columns):
-                max_len = max(df[col].astype(str).str.len().max(), len(col)) + 2
+                max_len: int = max(df[col].astype(str).str.len().max(), len(col)) + 2
                 worksheet.set_column(i, i, max_len)
 
             output.close()
 
-            excel_data = output_buffer.getvalue()
+            excel_data: bytes = output_buffer.getvalue()
             return excel_data
 
         except Exception as e:
@@ -419,9 +443,9 @@ def create_bar_chart(data, title, color):
     return fig
 
 
-def main():
-    # Custom CSS for better styling and mobile responsiveness
-    st.markdown("""
+def get_css_styles() -> str:
+    """Return optimized CSS styles for the application."""
+    return """
     <style>
     .main-header {
         font-size: 2.5rem;
@@ -473,8 +497,22 @@ def main():
     .stButton button {
         width: 100%;
     }
+    .stSelectbox > div > div {
+        margin-bottom: 0.5rem;
+    }
+    .stNumberInput > div > div > input {
+        text-align: right;
+    }
+    .stDownloadButton button {
+        width: auto;
+    }
     </style>
-    """, unsafe_allow_html=True)
+    """
+
+
+def main() -> None:
+    # Apply custom CSS
+    st.markdown(get_css_styles(), unsafe_allow_html=True)
 
     # Header
     st.markdown('<h1 class="main-header">📱 T-Mobile Family Bill Calculator</h1>', unsafe_allow_html=True)
@@ -520,12 +558,12 @@ def main():
         display_export_section(calculator, all_bills)
 
 
-def display_dashboard_overview(calculator, all_bills):
-    """Display the main dashboard overview"""
+def display_dashboard_overview(calculator, all_bills) -> None:
+    """Display the main dashboard overview with enhanced UX"""
 
     # Calculate totals
-    total_family_bill = sum(bill['total'] for bill in all_bills.values())
-    avg_bill = total_family_bill / len(calculator.family_members)
+    total_family_bill: float = sum(bill['total'] for bill in all_bills.values())
+    avg_bill: float = total_family_bill / len(calculator.family_members) if calculator.family_members else 0.0
 
     # Key metrics - responsive columns
     col1, col2, col3, col4 = st.columns(4)
@@ -554,7 +592,7 @@ def display_dashboard_overview(calculator, all_bills):
     st.subheader("Bill Overview")
 
     # Total bills by member
-    member_totals = {member: bill['total'] for member, bill in all_bills.items()}
+    member_totals: Dict[str, float] = {member: bill['total'] for member, bill in all_bills.items()}
     fig = create_bar_chart(member_totals, "Total T-Mobile Bill by Family Member", "#e20074")
     st.plotly_chart(fig, use_container_width=True)
 
@@ -563,17 +601,17 @@ def display_dashboard_overview(calculator, all_bills):
 
     with col1:
         # Base plan distribution
-        base_plan_costs = {member: bill['base_plan'] for member, bill in all_bills.items()}
+        base_plan_costs: Dict[str, float] = {member: bill['base_plan'] for member, bill in all_bills.items()}
         fig = create_donut_chart(base_plan_costs, "T-Mobile Plan Cost Distribution")
         st.plotly_chart(fig, use_container_width=True)
 
     with col2:
         # Cost distribution analysis
-        total_base = sum(bill['base_plan'] for bill in all_bills.values())
-        total_features = sum(bill['plan_features'] for bill in all_bills.values())
-        total_equipment = sum(bill['equipment'] for bill in all_bills.values())
-        total_protection = sum(bill['protection'] for bill in all_bills.values())
-        total_one_time = sum(bill['one_time_charges'] for bill in all_bills.values())
+        total_base: float = sum(bill['base_plan'] for bill in all_bills.values())
+        total_features: float = sum(bill['plan_features'] for bill in all_bills.values())
+        total_equipment: float = sum(bill['equipment'] for bill in all_bills.values())
+        total_protection: float = sum(bill['protection'] for bill in all_bills.values())
+        total_one_time: float = sum(bill['one_time_charges'] for bill in all_bills.values())
 
         cost_data = {
             'Category': ['T-Mobile Plans', 'Plan Features', 'Equipment', 'Protection', 'One-time Charges'],
@@ -586,13 +624,13 @@ def display_dashboard_overview(calculator, all_bills):
                      color_discrete_sequence=['#e20074', '#ff6b6b', '#00a2e5', '#7d3c98', '#f39c12'])
         st.plotly_chart(fig, use_container_width=True)
 
-    # Quick summary table
+    # Quick summary table with improved formatting
     st.subheader("T-Mobile Bill Summary")
     summary_data = []
     for member, bill in all_bills.items():
         summary_data.append({
             'Member': member,
-            'Phone Number': calculator.phone_numbers[member],
+            'Phone Number': calculator.phone_numbers.get(member, ''),
             'Total': bill['total'],
             'T-Mobile Plan': bill['base_plan'],
             'Plan Features': bill['plan_features'],
@@ -602,18 +640,19 @@ def display_dashboard_overview(calculator, all_bills):
         })
 
     df_summary = pd.DataFrame(summary_data)
-    st.dataframe(df_summary.style.format({
+    formatted_df = df_summary.style.format({
         'Total': '${:.2f}',
         'T-Mobile Plan': '${:.2f}',
         'Plan Features': '${:.2f}',
         'Equipment': '${:.2f}',
         'Protection': '${:.2f}',
         'One-time Charges': '${:.2f}'
-    }), use_container_width=True)
+    }).apply(lambda row: ['background: #f0f8ff' if row.name % 2 == 0 else '' for _ in row], axis=1)
+    st.dataframe(formatted_df, use_container_width=True)
 
 
-def display_individual_bills(calculator, all_bills):
-    """Display individual T-Mobile bill details"""
+def display_individual_bills(calculator, all_bills) -> None:
+    """Display individual T-Mobile bill details with enhanced UX"""
 
     st.header("👤 Individual T-Mobile Bill Details")
 
@@ -622,7 +661,7 @@ def display_individual_bills(calculator, all_bills):
 
     if selected_member:
         bill = all_bills[selected_member]
-        phone_number = calculator.phone_numbers[selected_member]
+        phone_number = calculator.phone_numbers.get(selected_member, '')
 
         # Create a responsive layout
         col1, col2 = st.columns([1, 2])
@@ -652,10 +691,16 @@ def display_individual_bills(calculator, all_bills):
             }
 
             df_breakdown = pd.DataFrame(breakdown_data)
-            st.dataframe(df_breakdown.style.format({'Amount': '${:.2f}'}), use_container_width=True)
+            st.dataframe(
+                df_breakdown.style.format({'Amount': '${:.2f}'}).apply(
+                    lambda row: ['background: #f0f8ff' if row.name % 2 == 0 else '' for _ in row],
+                    axis=1
+                ),
+                use_container_width=True
+            )
 
         with col2:
-            # Visual breakdown
+            # Visual breakdown donut chart
             categories = ['T-Mobile Plan', 'Plan Features', 'Equipment', 'Protection']
             values = [bill['base_plan'], bill['plan_features'], bill['equipment'], bill['protection']]
             colors = ['#e20074', '#ff6b6b', '#00a2e5', '#7d3c98']
@@ -671,16 +716,16 @@ def display_individual_bills(calculator, all_bills):
                 fig.update_layout(title=f"{selected_member}'s T-Mobile Cost Distribution")
                 st.plotly_chart(fig, use_container_width=True)
 
-            # Information cards
+            # Information cards with discount/feature breakdown
             discounts = calculator.calculate_discounts(selected_member)
             if discounts > 0:
-                st.success(f"**T-Mobile Discounts Applied:** {format_currency(discounts)}")
+                st.success(f"**T-Mobile AutoPay Discount:** {format_currency(discounts)}")
 
             if bill['equipment'] > 0:
-                st.warning(f"**T-Mobile Equipment:** {format_currency(bill['equipment'])}")
+                st.warning(f"**T-Mobile Equipment Charges:** {format_currency(bill['equipment'])}")
 
             if bill['protection'] > 0:
-                st.warning(f"**T-Mobile Protection:** {format_currency(bill['protection'])}")
+                st.warning(f"**T-Mobile Protection Plan:** {format_currency(bill['protection'])}")
 
             if bill['plan_features'] > 0:
                 st.info(f"**T-Mobile Plan Features:** {format_currency(bill['plan_features'])}")
@@ -689,9 +734,14 @@ def display_individual_bills(calculator, all_bills):
                 charge_type = "T-Mobile Credit" if bill['one_time_charges'] < 0 else "One-time Charges"
                 st.info(f"**{charge_type}:** {format_currency(bill['one_time_charges'])}")
 
+            # Base plan cost before discounts
+            base_plan_before_discounts = calculator._calculate_base_plan_cost(selected_member)
+            if discounts > 0:
+                st.caption(f"Base plan before discounts: {format_currency(base_plan_before_discounts)}")
 
-def display_detailed_analysis(calculator, all_bills):
-    """Display detailed T-Mobile bill analysis"""
+
+def display_detailed_analysis(calculator, all_bills) -> None:
+    """Display detailed T-Mobile bill analysis with enhanced UX"""
 
     st.header("📈 Detailed T-Mobile Bill Analysis")
 
@@ -700,7 +750,7 @@ def display_detailed_analysis(calculator, all_bills):
     for member, bill in all_bills.items():
         analysis_data.append({
             'Member': member,
-            'Phone Number': calculator.phone_numbers[member],
+            'Phone Number': calculator.phone_numbers.get(member, ''),
             'Total': bill['total'],
             'T-Mobile Plan': bill['base_plan'],
             'Plan Features': bill['plan_features'],
@@ -718,28 +768,35 @@ def display_detailed_analysis(calculator, all_bills):
         # Statistics
         st.subheader("T-Mobile Bill Statistics")
 
+        totals = [bill['total'] for bill in all_bills.values()]
         stats_data = {
             'Statistic': ['Minimum Bill', 'Maximum Bill', 'Average Bill', 'Median Bill', 'Standard Deviation'],
             'Value': [
-                min(bill['total'] for bill in all_bills.values()),
-                max(bill['total'] for bill in all_bills.values()),
-                sum(bill['total'] for bill in all_bills.values()) / len(calculator.family_members),
-                pd.Series([bill['total'] for bill in all_bills.values()]).median(),
-                pd.Series([bill['total'] for bill in all_bills.values()]).std()
+                min(totals),
+                max(totals),
+                sum(totals) / len(totals) if totals else 0.0,
+                pd.Series(totals).median() if len(totals) > 0 else 0.0,
+                pd.Series(totals).std() if len(totals) > 1 else 0.0
             ]
         }
 
         df_stats = pd.DataFrame(stats_data)
-        st.dataframe(df_stats.style.format({'Value': '${:.2f}'}), use_container_width=True)
+        st.dataframe(
+            df_stats.style.format({'Value': '${:.2f}'}).apply(
+                lambda row: ['background: #f0f8ff' if row.name % 2 == 0 else '' for _ in row],
+                axis=1
+            ),
+            use_container_width=True
+        )
 
     with col2:
         # Discount analysis
         st.subheader("Discount Impact Analysis")
 
-        total_discounts = sum(calculator.calculate_discounts(member) for member in calculator.family_members)
-        total_plan_before_discounts = sum(
+        total_discounts: float = sum(calculator.calculate_discounts(member) for member in calculator.family_members)
+        total_plan_before_discounts: float = sum(
             calculator._calculate_base_plan_cost(member) for member in calculator.family_members)
-        total_plan_after_discounts = sum(bill['base_plan'] for bill in all_bills.values())
+        total_plan_after_discounts: float = sum(bill['base_plan'] for bill in all_bills.values())
 
         discount_impact = {
             'Stage': ['Before Discounts', 'After Discounts', 'Total Discounts'],
@@ -747,18 +804,47 @@ def display_detailed_analysis(calculator, all_bills):
         }
 
         df_discount_impact = pd.DataFrame(discount_impact)
-        fig = px.bar(df_discount_impact, x='Stage', y='Amount',
-                     title='Discount Impact on Plan Costs',
-                     color='Stage', color_discrete_sequence=['#e20074', '#00a2e5', '#7d3c98'])
+        fig = px.bar(
+            df_discount_impact, x='Stage', y='Amount',
+            title='Discount Impact on Plan Costs',
+            color='Stage', color_discrete_sequence=['#e20074', '#00a2e5', '#7d3c98']
+        )
         st.plotly_chart(fig, use_container_width=True)
 
     # Monthly trend analysis (placeholder for future enhancement)
     st.subheader("Monthly Trends")
     st.info("💡 Future enhancement: Connect to historical data to show monthly trends and spending patterns")
 
+    # Additional analysis: Cost breakdown comparison
+    st.subheader("Cost Breakdown Comparison")
+    comparison_data = []
+    for member, bill in all_bills.items():
+        comparison_data.append({
+            'Member': member,
+            'Plan Cost': bill['base_plan'],
+            'Features': bill['plan_features'],
+            'Equipment': bill['equipment'],
+            'Protection': bill['protection'],
+            'One-time': bill['one_time_charges'],
+            'Total': bill['total']
+        })
 
-def display_discount_breakdown(calculator, all_bills):
-    """Display detailed T-Mobile discount breakdown"""
+    df_comparison = pd.DataFrame(comparison_data)
+    st.dataframe(
+        df_comparison.style.format({
+            'Plan Cost': '${:.2f}',
+            'Features': '${:.2f}',
+            'Equipment': '${:.2f}',
+            'Protection': '${:.2f}',
+            'One-time': '${:.2f}',
+            'Total': '${:.2f}'
+        }),
+        use_container_width=True
+    )
+
+
+def display_discount_breakdown(calculator, all_bills) -> None:
+    """Display detailed T-Mobile discount breakdown with enhanced UX"""
 
     st.header("💰 T-Mobile Discount Breakdown")
 
@@ -774,25 +860,31 @@ def display_discount_breakdown(calculator, all_bills):
 
             discount_data.append({
                 'Member': member,
-                'Phone Number': calculator.phone_numbers[member],
+                'Phone Number': calculator.phone_numbers.get(member, ''),
                 'Base Plan': base_plan,
                 'T-Mobile Discounts': discounts,
                 'Final Plan Cost': final_plan_cost
             })
 
         df_discounts = pd.DataFrame(discount_data)
-        st.dataframe(df_discounts.style.format({
-            'Base Plan': '${:.2f}',
-            'T-Mobile Discounts': '${:.2f}',
-            'Final Plan Cost': '${:.2f}'
-        }), use_container_width=True)
+        st.dataframe(
+            df_discounts.style.format({
+                'Base Plan': '${:.2f}',
+                'T-Mobile Discounts': '${:.2f}',
+                'Final Plan Cost': '${:.2f}'
+            }).apply(
+                lambda row: ['background: #f0f8ff' if row.name % 2 == 0 else '' for _ in row],
+                axis=1
+            ),
+            use_container_width=True
+        )
 
     with col2:
         st.subheader("T-Mobile Discount Summary")
 
-        total_discounts = sum(calculator.calculate_discounts(member) for member in calculator.family_members)
-        total_base_plan = sum(calculator._calculate_base_plan_cost(member) for member in calculator.family_members)
-        total_final_plan = sum(bill['base_plan'] for bill in all_bills.values())
+        total_discounts: float = sum(calculator.calculate_discounts(member) for member in calculator.family_members)
+        total_base_plan: float = sum(calculator._calculate_base_plan_cost(member) for member in calculator.family_members)
+        total_final_plan: float = sum(bill['base_plan'] for bill in all_bills.values())
 
         summary_data = {
             'Metric': ['Total Base Plan Cost', 'Total T-Mobile Discounts', 'Final T-Mobile Plan Cost'],
@@ -800,18 +892,24 @@ def display_discount_breakdown(calculator, all_bills):
         }
 
         df_summary = pd.DataFrame(summary_data)
-        st.dataframe(df_summary.style.format({'Amount': '${:.2f}'}), use_container_width=True)
+        st.dataframe(
+            df_summary.style.format({'Amount': '${:.2f}'}).apply(
+                lambda row: ['background: #f0f8ff' if row.name % 2 == 0 else '' for _ in row],
+                axis=1
+            ),
+            use_container_width=True
+        )
 
         # T-Mobile discount types breakdown
         st.subheader("T-Mobile Discount Types")
-        auto_pay_total = calculator.discounts_config["auto_pay"] * len(calculator.family_members)
-        tmobile_perk_total = (
-            calculator.discounts_config["legacy_tmobile_perk"]
-            * len(calculator.discounts_config.get("legacy_tmobile_perk_members", []))
+        auto_pay_total: float = float(calculator.discounts_config["auto_pay"]) * len(calculator.family_members)
+        legacy_perk_members: List[str] = calculator.discounts_config.get("legacy_tmobile_perk_members", [])
+        tmobile_perk_total: float = (
+            float(calculator.discounts_config["legacy_tmobile_perk"]) * len(legacy_perk_members)
         )
-        line_on_us_total = (
-            calculator.discounts_config["line_on_us"]
-            * len(calculator.discounts_config.get("line_on_us_members", []))
+        line_on_us_members: List[str] = calculator.discounts_config.get("line_on_us_members", [])
+        line_on_us_total: float = (
+            float(calculator.discounts_config["line_on_us"]) * len(line_on_us_members)
         )
 
         discount_types = {
@@ -820,17 +918,39 @@ def display_discount_breakdown(calculator, all_bills):
         }
 
         df_discount_types = pd.DataFrame(discount_types)
-        fig = px.pie(df_discount_types, values='Amount', names='T-Mobile Discount Type',
-                     title='T-Mobile Discount Type Distribution',
-                     color_discrete_sequence=['#e20074', '#00a2e5', '#7d3c98'])
+        fig = px.pie(
+            df_discount_types, values='Amount', names='T-Mobile Discount Type',
+            title='T-Mobile Discount Type Distribution',
+            color_discrete_sequence=['#e20074', '#00a2e5', '#7d3c98']
+        )
         st.plotly_chart(fig, use_container_width=True)
 
+    # Additional discount effectiveness analysis
+    st.subheader("Discount Effectiveness")
+    effectiveness_data = []
+    for member in calculator.family_members:
+        base = calculator._calculate_base_plan_cost(member)
+        final = all_bills[member]['base_plan']
+        discounts = calculator.calculate_discounts(member)
+        effectiveness = (discounts / base * 100) if base > 0 else 0.0
+        effectiveness_data.append({
+            'Member': member,
+            'Discount %': effectiveness
+        })
 
-def display_bill_configuration(calculator):
-    """Display and allow modification of T-Mobile bill configuration"""
+    df_effectiveness = pd.DataFrame(effectiveness_data)
+    fig = px.bar(
+        df_effectiveness, x='Member', y='Discount %',
+        title='Discount Effectiveness by Member',
+        color='Discount %', color_continuous_scale=['#7d3c98', '#e20074']
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+
+def display_bill_configuration(calculator) -> None:
+    """Display and allow modification of T-Mobile bill configuration with enhanced UX"""
 
     st.header("⚙️ T-Mobile Bill Configuration")
-
     st.warning("Note: Modifying these values will change how T-Mobile bills are calculated.")
 
     # Configuration sections
@@ -839,50 +959,76 @@ def display_bill_configuration(calculator):
 
         with col1:
             st.subheader("Family Plan Groups")
-            group_one_total = st.number_input("Group 1 Total",
-                                              value=float(calculator.plan_groups["group_one"]["total_cost"]),
-                                              step=1.0, min_value=0.0)
-            group_two_total = st.number_input("Group 2 Total",
-                                              value=float(calculator.plan_groups["group_two"]["total_cost"]),
-                                              step=1.0, min_value=0.0)
+            group_one_total = st.number_input(
+                "Group 1 Total",
+                value=float(calculator.plan_groups["group_one"]["total_cost"]),
+                step=1.0, min_value=0.0,
+                help="Total cost for Group 1 plan members"
+            )
+            group_two_total = st.number_input(
+                "Group 2 Total",
+                value=float(calculator.plan_groups["group_two"]["total_cost"]),
+                step=1.0, min_value=0.0,
+                help="Total cost for Group 2 plan members"
+            )
 
         with col2:
             st.subheader("T-Mobile Discount Configuration")
-            auto_pay = st.number_input("T-Mobile AutoPay Discount",
-                                       value=float(calculator.discounts_config["auto_pay"]),
-                                       step=1.0, min_value=0.0)
-            tmobile_perk = st.number_input("Legacy T-Mobile Perk",
-                                           value=float(calculator.discounts_config["legacy_tmobile_perk"]),
-                                           step=1.0, min_value=0.0)
-            line_on_us = st.number_input("T-Mobile Line On Us",
-                                         value=float(calculator.discounts_config["line_on_us"]),
-                                         step=1.0, min_value=0.0)
+            auto_pay = st.number_input(
+                "T-Mobile AutoPay Discount",
+                value=float(calculator.discounts_config["auto_pay"]),
+                step=1.0, min_value=0.0,
+                help="AutoPay discount applied to all lines"
+            )
+            tmobile_perk = st.number_input(
+                "Legacy T-Mobile Perk",
+                value=float(calculator.discounts_config["legacy_tmobile_perk"]),
+                step=1.0, min_value=0.0,
+                help="Legacy perk discount for selected members"
+            )
+            line_on_us = st.number_input(
+                "T-Mobile Line On Us",
+                value=float(calculator.discounts_config["line_on_us"]),
+                step=1.0, min_value=0.0,
+                help="Line On Us discount for selected members"
+            )
 
         # T-Mobile Equipment configuration
         st.subheader("T-Mobile Equipment")
         equip_col1, equip_col2 = st.columns(2)
 
         with equip_col1:
-            iphone_installment = st.number_input("iPhone 16 Installment",
-                                                 value=float(calculator.equipment_config["iphone_16_installment"]),
-                                                 step=0.5, min_value=0.0)
+            iphone_installment = st.number_input(
+                "iPhone 16 Installment",
+                value=float(calculator.equipment_config["iphone_16_installment"]),
+                step=0.5, min_value=0.0,
+                help="Monthly iPhone 16 installment amount"
+            )
         with equip_col2:
-            accessories_installment = st.number_input("Accessories Installment",
-                                                      value=float(
-                                                          calculator.equipment_config["accessories_installment"]),
-                                                      step=0.5, min_value=0.0)
+            accessories_installment = st.number_input(
+                "Accessories Installment",
+                value=float(calculator.equipment_config["accessories_installment"]),
+                step=0.5, min_value=0.0,
+                help="Monthly accessories installment amount"
+            )
 
         # T-Mobile Protection plans
         st.subheader("T-Mobile Protection Plans")
-        protection_360 = st.number_input("Protection 360 Tier 5",
-                                         value=float(calculator.protection_plans["protection_360_tier5"]),
-                                         step=1.0, min_value=0.0)
+        protection_360 = st.number_input(
+            "Protection 360 Tier 5",
+            value=float(calculator.protection_plans["protection_360_tier5"]),
+            step=1.0, min_value=0.0,
+            help="Monthly protection plan cost"
+        )
 
         # T-Mobile Unlimited Plus
         st.subheader("T-Mobile Plan Features")
-        unlimited_plus = st.number_input("T-Mobile Unlimited Plus",
-                                         value=float(calculator.plan_features["unlimited_plus"]["cost"]),
-                                         step=1.0, min_value=0.0)
+        unlimited_plus = st.number_input(
+            "T-Mobile Unlimited Plus",
+            value=float(calculator.plan_features["unlimited_plus"]["cost"]),
+            step=1.0, min_value=0.0,
+            help="Monthly Unlimited Plus feature cost"
+        )
 
         # One-time adjustments are configured per line without hard-coded identities.
         st.subheader("One-time Charges")
@@ -894,7 +1040,8 @@ def display_bill_configuration(calculator):
                     f"{member} adjustment",
                     value=float(calculator.one_time_charges.get(member, 0.0)),
                     step=0.1,
-                    key=f"one_time_charge_{index}"
+                    key=f"one_time_charge_{index}",
+                    help="Line-specific credit or adjustment (positive or negative)"
                 )
 
         # Update configuration
@@ -977,8 +1124,8 @@ def display_bill_configuration(calculator):
                 st.error(f"❌ Error exporting configuration: {e}")
 
 
-def display_export_section(calculator, all_bills):
-    """Display export functionality"""
+def display_export_section(calculator, all_bills) -> None:
+    """Display export functionality with enhanced UX"""
 
     st.header("📤 Export T-Mobile Bills")
 
@@ -1016,13 +1163,13 @@ def display_export_section(calculator, all_bills):
         except Exception as e:
             st.error(f"Error generating Excel file: {e}")
 
-    # Preview of exported data
+    # Preview of exported data with improved formatting
     st.subheader("Data Preview")
     preview_data = []
     for member, bill in all_bills.items():
         preview_data.append({
             'Member': member,
-            'Phone Number': calculator.phone_numbers[member],
+            'Phone Number': calculator.phone_numbers.get(member, ''),
             'Base Plan': bill['base_plan'],
             'Discounts': bill['discounts'],
             'Plan Features': bill['plan_features'],
@@ -1033,7 +1180,7 @@ def display_export_section(calculator, all_bills):
         })
 
     df_preview = pd.DataFrame(preview_data)
-    st.dataframe(df_preview.style.format({
+    formatted_preview = df_preview.style.format({
         'Base Plan': '${:.2f}',
         'Discounts': '${:.2f}',
         'Plan Features': '${:.2f}',
@@ -1041,7 +1188,21 @@ def display_export_section(calculator, all_bills):
         'Protection': '${:.2f}',
         'One-time Charges': '${:.2f}',
         'Total': '${:.2f}'
-    }), use_container_width=True)
+    }).apply(
+        lambda row: ['background: #f0f8ff' if row.name % 2 == 0 else '' for _ in row],
+        axis=1
+    )
+    st.dataframe(formatted_preview, use_container_width=True)
+
+    # Export summary
+    st.subheader("Export Summary")
+    total_members = len(all_bills)
+    total_billed = sum(bill['total'] for bill in all_bills.values())
+    col1, col2 = st.columns(2)
+    with col1:
+        st.metric("Total Members Exported", total_members)
+    with col2:
+        st.metric("Total Billed Amount", format_currency(total_billed))
 
 
 if __name__ == "__main__":
