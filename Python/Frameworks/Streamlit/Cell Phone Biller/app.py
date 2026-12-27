@@ -5,6 +5,9 @@ import io
 import functools
 import logging
 from datetime import date, datetime
+from reportlab.pdfgen import canvas as pdfcanvas
+from reportlab.lib.pagesizes import letter
+from reportlab.lib import colors
 from typing import Dict, List, Optional, Tuple, Any, Callable, Union
 
 import streamlit as st
@@ -16,6 +19,10 @@ from pathlib import Path
 # Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Historical tracking data store (in-memory for this session)
+# In production, this would connect to a database
+HISTORICAL_DATA: Dict[str, List[float]] = {}
 
 # Configure the page
 st.set_page_config(
@@ -419,6 +426,113 @@ def format_currency(amount: float) -> str:
     return f"${amount:,.2f}"
 
 
+def track_historical_bill(member: str, amount: float) -> None:
+    """Track a bill amount for a member for historical analysis."""
+    if member not in HISTORICAL_DATA:
+        HISTORICAL_DATA[member] = []
+    HISTORICAL_DATA[member].append(amount)
+    # Keep only last 12 months
+    if len(HISTORICAL_DATA[member]) > 12:
+        HISTORICAL_DATA[member] = HISTORICAL_DATA[member][-12:]
+
+
+def get_bill_statistics(member: str) -> Dict[str, float]:
+    """Get statistical analysis of historical bills for a member."""
+    if member not in HISTORICAL_DATA or not HISTORICAL_DATA[member]:
+        return {"count": 0, "min": 0, "max": 0, "avg": 0, "trend": "stable"}
+    
+    data = HISTORICAL_DATA[member]
+    import statistics
+    
+    if len(data) < 2:
+        return {"count": len(data), "min": data[0] if data else 0, "max": data[0] if data else 0, "avg": data[0] if data else 0, "trend": "stable"}
+    
+    avg = sum(data) / len(data)
+    min_val = min(data)
+    max_val = max(data)
+    
+    # Calculate trend (compare first half to second half)
+    mid = len(data) // 2
+    first_half_avg = sum(data[:mid]) / max(mid, 1)
+    second_half_avg = sum(data[mid:]) / max(len(data) - mid, 1)
+    
+    if second_half_avg > first_half_avg * 1.01:
+        trend = "increasing"
+    elif second_half_avg < first_half_avg * 0.99:
+        trend = "decreasing"
+    else:
+        trend = "stable"
+    
+    return {"count": len(data), "min": min_val, "max": max_val, "avg": avg, "trend": trend}
+
+
+def get_all_statistics(members: List[str]) -> Dict[str, Dict[str, float]]:
+    """Get statistics for all specified members."""
+    result = {}
+    for member in members:
+        result[member] = get_bill_statistics(member)
+    return result
+
+
+def export_to_pdf(all_bills: Dict[str, Dict[str, float]], calculator) -> bytes:
+    """Export bill data to PDF format."""
+    try:
+        buffer = io.BytesIO()
+        c = pdfcanvas.Canvas(buffer, pagesize=letter)
+        c.setTitle("T-Mobile Family Bills")
+        c.setAuthor("T-Mobile Family Bill Calculator")
+
+        # Header
+        c.setFont("Helvetica-Bold", 16)
+        c.drawString(100, 750, "T-Mobile Family Bill Calculator")
+        c.setFont("Helvetica", 10)
+        c.drawString(100, 735, f"Generated: {date.today().strftime('%B %d, %Y')}")
+
+        # Calculate totals
+        total_billed = sum(bill['total'] for bill in all_bills.values())
+        avg_bill = total_billed / len(all_bills) if all_bills else 0
+
+        # Table header
+        c.setFont("Helvetica-Bold", 10)
+        y_position = 700
+        c.setFillColor(colors.black)
+        c.rect(100, y_position, 500, 12, fill=True)
+        c.setFillColor(colors.white)
+        c.drawString(100, y_position + 2, "Member")
+        c.drawString(200, y_position + 2, "Phone Number")
+        c.drawString(350, y_position + 2, "Base Plan")
+        c.drawString(450, y_position + 2, "Total")
+
+        y_position = 690
+        c.setFont("Helvetica", 9)
+
+        for member, bill in all_bills.items():
+            if y_position < 50:
+                c.showPage()
+                y_position = 750
+            c.drawString(100, y_position, member)
+            c.drawString(200, y_position, calculator.phone_numbers.get(member, ''))
+            c.drawString(350, y_position, format_currency(bill['base_plan']))
+            c.drawString(450, y_position, format_currency(bill['total']))
+            y_position -= 15
+
+        # Totals row
+        c.setFont("Helvetica-Bold", 9)
+        c.drawString(100, y_position - 10, "TOTAL:")
+        c.drawString(350, y_position - 10, format_currency(total_billed))
+        c.drawString(450, y_position - 10, format_currency(avg_bill * len(all_bills)))
+
+        c.showPage()
+        c.save()
+        buffer.seek(0)
+        return buffer.read()
+
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"PDF export error: {e}")
+        raise
+
+
 def create_donut_chart(data, title):
     """Create a donut chart for bill distribution"""
     fig = go.Figure(data=[go.Pie(
@@ -568,29 +682,23 @@ def main() -> None:
         display_export_section(calculator, all_bills)
 
 
-def display_dashboard_overview(calculator, all_bills) -> None:
-    """Display the main dashboard overview with enhanced UX"""
+# Track bills for historical analysis (called from main)
+    track_historical_bill_current: Dict[str, float] = {}
+    for member in calculator.family_members:
+        track_historical_bill(member, all_bills[member]['total'])
+        track_historical_bill_current[member] = all_bills[member]['total']
 
-    # Calculate totals
-    total_family_bill: float = sum(bill['total'] for bill in all_bills.values())
-    avg_bill: float = total_family_bill / len(calculator.family_members) if calculator.family_members else 0.0
-
-    # Key metrics - responsive columns
-    col1, col2, col3, col4 = st.columns(4)
-
+    # Display historical trends
+    col1, col2 = st.columns(2)
     with col1:
-        st.metric("Total T-Mobile Bill", format_currency(total_family_bill))
-
-    with col2:
-        st.metric("Average per Person", format_currency(avg_bill))
-
-    with col3:
-        st.metric("Family Members", len(calculator.family_members))
-
-    with col4:
-        highest_payer = max(all_bills.items(), key=lambda x: x[1]['total'])
-        st.metric("Highest Bill", f"{highest_payer[0]}: {format_currency(highest_payer[1]['total'])}")
-
+        st.subheader("Bill Trend Analysis")
+        if calculator.family_members:
+            stats = get_all_statistics(calculator.family_members)
+            for member, s in stats.items():
+                if s['count'] > 0:
+                    trend_emoji = "📈" if s['trend'] == 'increasing' else "📉" if s['trend'] == 'decreasing' else "→"
+                    st.caption(f"{member}: ${s['avg']:.2f} avg, {s['count']} bills, {trend_emoji} {s['trend']}")
+    
     # Validation status
     try:
         calculator.validate_totals(all_bills)
@@ -1200,7 +1308,7 @@ def display_export_section(calculator, all_bills) -> None:
 
     st.info("Export your T-Mobile bill data for sharing, record-keeping, or further analysis.")
 
-    col1, col2 = st.columns(2)
+    col1, col2, col3 = st.columns(3)
 
     with col1:
         st.subheader("CSV Export")
@@ -1231,6 +1339,21 @@ def display_export_section(calculator, all_bills) -> None:
             )
         except Exception as e:
             st.error(f"Error generating Excel file: {e}")
+
+    with col3:
+        st.subheader("PDF Export")
+        st.write("Download bill data as PDF report for printing or sharing.")
+
+        try:
+            pdf_data = export_to_pdf(all_bills, calculator)
+            st.download_button(
+                label="Download PDF",
+                data=pdf_data,
+                file_name="tmobile_bills.pdf",
+                mime="application/pdf"
+            )
+        except Exception as e:
+            st.error(f"Error generating PDF: {e}")
 
     # Preview of exported data with improved formatting
     st.subheader("Data Preview")
