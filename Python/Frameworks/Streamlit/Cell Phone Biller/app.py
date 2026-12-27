@@ -431,21 +431,20 @@ def track_historical_bill(member: str, amount: float) -> None:
     if member not in HISTORICAL_DATA:
         HISTORICAL_DATA[member] = []
     HISTORICAL_DATA[member].append(amount)
-    # Keep only last 12 months
+    # Keep only last 12 entries
     if len(HISTORICAL_DATA[member]) > 12:
         HISTORICAL_DATA[member] = HISTORICAL_DATA[member][-12:]
 
 
-def get_bill_statistics(member: str) -> Dict[str, float]:
+def get_bill_statistics(member: str) -> Dict[str, Optional[float]]:
     """Get statistical analysis of historical bills for a member."""
     if member not in HISTORICAL_DATA or not HISTORICAL_DATA[member]:
-        return {"count": 0, "min": 0, "max": 0, "avg": 0, "trend": "stable"}
+        return {"count": 0, "min": None, "max": None, "avg": None, "trend": "stable"}
     
     data = HISTORICAL_DATA[member]
-    import statistics
     
     if len(data) < 2:
-        return {"count": len(data), "min": data[0] if data else 0, "max": data[0] if data else 0, "avg": data[0] if data else 0, "trend": "stable"}
+        return {"count": len(data), "min": data[0], "max": data[0], "avg": data[0], "trend": "stable"}
     
     avg = sum(data) / len(data)
     min_val = min(data)
@@ -466,12 +465,77 @@ def get_bill_statistics(member: str) -> Dict[str, float]:
     return {"count": len(data), "min": min_val, "max": max_val, "avg": avg, "trend": trend}
 
 
-def get_all_statistics(members: List[str]) -> Dict[str, Dict[str, float]]:
+def get_historical_data(member: str) -> List[float]:
+    """Get raw historical data for a member."""
+    return HISTORICAL_DATA.get(member, [])
+
+
+def get_all_statistics(members: List[str]) -> Dict[str, Dict[str, Optional[float]]]:
     """Get statistics for all specified members."""
     result = {}
     for member in members:
         result[member] = get_bill_statistics(member)
     return result
+
+
+def render_historical_trends_chart(member: str) -> None:
+    """Render a plotly line chart for member's bill history."""
+    data = get_historical_data(member)
+    if not data:
+        st.info("No historical data available yet.")
+        return
+    
+    # Create dates for the x-axis (last N entries)
+    n = len(data)
+    dates = [f"Month {i+1}" for i in range(n)]
+    
+    fig = px.line(
+        x=dates,
+        y=data,
+        title=f"{member}'s Bill History",
+        markers=True,
+        line_shape='linear'
+    )
+    fig.update_traces(line_color='#e20074', fill='tonexty')
+    fig.update_layout(
+        xaxis_title="Month",
+        yaxis_title="Bill Amount ($)",
+        height=300,
+        showlegend=False
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+
+def render_all_trends_chart(members: List[str], calc_obj) -> None:
+    """Render trend charts for all specified members."""
+    if not members:
+        st.info("No members with historical data.")
+        return
+    
+    # Create side-by-side subplots
+    fig = go.Figure()
+    
+    for member in members:
+        data = get_historical_data(member)
+        if data:
+            n = len(data)
+            dates = [f"Month {i+1}" for i in range(n)]
+            fig.add_trace(go.Scatter(
+                x=dates,
+                y=data,
+                mode='lines+markers',
+                name=member,
+                line=dict(color='#e20074')
+            ))
+    
+    fig.update_layout(
+        title="Family Bill History Comparison",
+        xaxis_title="Month",
+        yaxis_title="Bill Amount ($)",
+        height=400,
+        hovermode='x unified'
+    )
+    st.plotly_chart(fig, use_container_width=True)
 
 
 def export_to_pdf(all_bills: Dict[str, Dict[str, float]], calculator) -> bytes:
@@ -698,6 +762,11 @@ def main() -> None:
                 if s['count'] > 0:
                     trend_emoji = "📈" if s['trend'] == 'increasing' else "📉" if s['trend'] == 'decreasing' else "→"
                     st.caption(f"{member}: ${s['avg']:.2f} avg, {s['count']} bills, {trend_emoji} {s['trend']}")
+    
+    with col2:
+        st.subheader("Bill Trend Charts")
+        if calculator.family_members:
+            render_all_trends_chart(calculator.family_members, calculator)
     
     # Validation status
     try:
