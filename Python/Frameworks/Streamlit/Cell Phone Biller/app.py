@@ -1024,6 +1024,7 @@ def display_bill_configuration(calculator) -> None:
 
     st.header("⚙️ T-Mobile Bill Configuration")
     st.warning("Note: Modifying these values will change how T-Mobile bills are calculated.")
+    st.caption("All values are in USD and affect how T-Mobile bills are calculated.")
 
     # Configuration sections
     with st.form("configuration_form"):
@@ -1031,31 +1032,34 @@ def display_bill_configuration(calculator) -> None:
 
         with col1:
             st.subheader("Family Plan Groups")
+            st.caption("Configure plan groups to split costs between family lines.")
             plan_groups = display_plan_groups_editor(calculator)
 
         with col2:
             st.subheader("T-Mobile Discount Configuration")
+            st.caption("Discounts reduce the base plan cost for selected members.")
             auto_pay = st.number_input(
                 "T-Mobile AutoPay Discount",
                 value=float(calculator.discounts_config["auto_pay"]),
                 step=1.0, min_value=0.0,
-                help="AutoPay discount applied to all lines"
+                help="AutoPay discount (e.g., $5.00) applied to all family members' base plans"
             )
             tmobile_perk = st.number_input(
                 "Legacy T-Mobile Perk",
                 value=float(calculator.discounts_config["legacy_tmobile_perk"]),
                 step=1.0, min_value=0.0,
-                help="Legacy perk discount for selected members"
+                help="Legacy perk discount (e.g., $2.50) for selected family members only"
             )
             line_on_us = st.number_input(
                 "T-Mobile Line On Us",
                 value=float(calculator.discounts_config["line_on_us"]),
                 step=1.0, min_value=0.0,
-                help="Line On Us discount for selected members"
+                help="Line On Us discount (e.g., $10.00) for selected members - fully removes charge"
             )
 
         # T-Mobile Equipment configuration
         st.subheader("T-Mobile Equipment")
+        st.caption("Monthly installment charges for devices and accessories.")
         equip_col1, equip_col2 = st.columns(2)
 
         with equip_col1:
@@ -1063,32 +1067,34 @@ def display_bill_configuration(calculator) -> None:
                 "iPhone 16 Installment",
                 value=float(calculator.equipment_config["iphone_16_installment"]),
                 step=0.5, min_value=0.0,
-                help="Monthly iPhone 16 installment amount"
+                help="Monthly iPhone 16 installment amount (e.g., $35.00). Assigns device cost to selected line."
             )
         with equip_col2:
             accessories_installment = st.number_input(
                 "Accessories Installment",
                 value=float(calculator.equipment_config["accessories_installment"]),
                 step=0.5, min_value=0.0,
-                help="Monthly accessories installment amount"
+                help="Monthly accessories installment amount (e.g., $15.00). Assigns accessory cost to selected line."
             )
 
         # T-Mobile Protection plans
         st.subheader("T-Mobile Protection Plans")
+        st.caption("Monthly protection plan charges for covered devices.")
         protection_360 = st.number_input(
             "Protection 360 Tier 5",
             value=float(calculator.protection_plans["protection_360_tier5"]),
             step=1.0, min_value=0.0,
-            help="Monthly protection plan cost"
+            help="Monthly protection plan cost (e.g., $12.99). Covers selected members' devices."
         )
 
         # T-Mobile Unlimited Plus
         st.subheader("T-Mobile Plan Features")
+        st.caption("Optional plan features beyond base unlimited data.")
         unlimited_plus = st.number_input(
             "T-Mobile Unlimited Plus",
             value=float(calculator.plan_features["unlimited_plus"]["cost"]),
             step=1.0, min_value=0.0,
-            help="Monthly Unlimited Plus feature cost"
+            help="Monthly Unlimited Plus feature cost (e.g., $15.00). Assigns feature to selected line."
         )
 
         # One-time adjustments are configured per line without hard-coded identities.
