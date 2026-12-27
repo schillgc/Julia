@@ -33,10 +33,12 @@ ALLOWED_TOTAL_DEVIATION = 0.01  # Allow 1 cent deviation due to floating point m
 ConfigDict = Dict[str, Any]
 FamilyMemberConfig = Dict[str, Union[str, float, List[str]]]
 PlanGroupConfig = Dict[str, Union[str, float, List[str]]]
-DiscountConfig = Dict[str, Union[str, float, List[str]]]
+DiscountConfig = Dict[str, Union[str, Any, List[str]]]
 EquipmentConfig = Dict[str, Union[str, float]]
 ProtectionPlanConfig = Dict[str, Union[str, float]]
 PlanFeatureConfig = Dict[str, Union[str, float]]
+PlanGroupsConfig = Dict[str, PlanGroupConfig]
+DiscountTypes = Dict[str, float]
 
 class ConfigurationError(Exception):
     """Custom exception for configuration errors"""
@@ -59,7 +61,7 @@ class TMobileBillCalculator:
     # Configuration attribute types
     family_members: List[str]
     phone_numbers: Dict[str, str]
-    plan_groups: Dict[str, PlanGroupConfig]
+    plan_groups: PlanGroupsConfig
     discounts_config: DiscountConfig
     equipment_config: EquipmentConfig
     protection_plans: Dict[str, ProtectionPlanConfig]
@@ -103,7 +105,10 @@ class TMobileBillCalculator:
                 "legacy_tmobile_perk": 0.0,
                 "legacy_tmobile_perk_members": [],
                 "line_on_us": 0.0,
-                "line_on_us_members": []
+                "line_on_us_members": [],
+                "multi_line_discount": 0.0,
+                "multi_line_discount_members": [],
+                "auto_pay_per_line": 0.0
             },
             "equipment_config": {
                 "iphone_16_installment": 0.0,
@@ -141,8 +146,7 @@ class TMobileBillCalculator:
                 raise ConfigurationError("expected_total_bill must be zero or greater")
 
             # Derive per-member plan costs from the supplied local configuration.
-            for group_name in ("group_one", "group_two"):
-                group = self.plan_groups[group_name]
+            for group_name, group in self.plan_groups.items():
                 members: List[str] = group["members"]
                 if not members:
                     raise ConfigurationError(f"{group_name} must contain at least one member")
@@ -243,28 +247,34 @@ class TMobileBillCalculator:
 
     def _calculate_base_plan_cost(self, family_member: str) -> float:
         """Calculate base plan cost for a family member BEFORE discounts"""
-        if family_member in self.plan_groups["group_one"]["members"]:
-            return self.plan_groups["group_one"]["cost_per_member"]
-        elif family_member in self.plan_groups["group_two"]["members"]:
-            return self.plan_groups["group_two"]["cost_per_member"]
-        else:
-            raise ValueError(f"Family member {family_member} not in any plan group")
+        for group_name, group in self.plan_groups.items():
+            if family_member in group["members"]:
+                return group["cost_per_member"]
+        raise ValueError(f"Family member {family_member} not in any plan group")
 
     def calculate_discounts(self, family_member: str) -> float:
         """Calculate applicable T-Mobile discounts for a family member"""
         total_discount: float = 0.0
 
         # T-Mobile AutoPay discount for everyone
-        total_discount += float(self.discounts_config["auto_pay"])
+        total_discount += float(self.discounts_config.get("auto_pay", 0.0))
+
+        # Per-line AutoPay discount (additional auto pay per line)
+        total_discount += float(self.discounts_config.get("auto_pay_per_line", 0.0))
 
         # Optional member assignments come from the local configuration.
         legacy_perk_members: List[str] = self.discounts_config.get("legacy_tmobile_perk_members", [])
         if family_member in legacy_perk_members:
-            total_discount += float(self.discounts_config["legacy_tmobile_perk"])
+            total_discount += float(self.discounts_config.get("legacy_tmobile_perk", 0.0))
 
         line_on_us_members: List[str] = self.discounts_config.get("line_on_us_members", [])
         if family_member in line_on_us_members:
-            total_discount += float(self.discounts_config["line_on_us"])
+            total_discount += float(self.discounts_config.get("line_on_us", 0.0))
+
+        # Multi-line discount applied if member is in multi_line_discount_members
+        multi_line_members: List[str] = self.discounts_config.get("multi_line_discount_members", [])
+        if family_member in multi_line_members:
+            total_discount += float(self.discounts_config.get("multi_line_discount", 0.0))
 
         return total_discount
 
@@ -587,6 +597,9 @@ def display_dashboard_overview(calculator, all_bills) -> None:
         st.success("✅ Bill validation passed - totals are correct")
     except ValidationError as e:
         st.error(f"❌ {e}")
+
+    # Display plan group configuration
+    display_plan_groups(calculator)
 
     # Main content area - single column on mobile
     st.subheader("Bill Overview")
@@ -947,6 +960,65 @@ def display_discount_breakdown(calculator, all_bills) -> None:
     st.plotly_chart(fig, use_container_width=True)
 
 
+def display_plan_groups_editor(calculator) -> Dict[str, float]:
+    """Display and allow modification of plan groups configuration"""
+    st.subheader("Family Plan Groups")
+    
+    plan_groups = {}
+    num_groups = st.number_input(
+        "Number of plan groups",
+        min_value=1,
+        max_value=10,
+        value=len(calculator.plan_groups),
+        help="Number of plan groups to configure"
+    )
+    
+    # Always ensure group_one and group_two exist for backward compatibility
+    if "group_one" not in calculator.plan_groups:
+        calculator.plan_groups["group_one"] = {"members": calculator.family_members[:1] if calculator.family_members else [], "total_cost": 50.0, "cost_per_member": 50.0}
+    if "group_two" not in calculator.plan_groups:
+        calculator.plan_groups["group_two"] = {"members": calculator.family_members[1:2] if len(calculator.family_members) > 1 else [], "total_cost": 40.0, "cost_per_member": 40.0}
+    
+    # Allow adding/removing groups
+    for i in range(1, int(num_groups) + 1):
+        group_key = f"group_{i}" if i > 2 else f"group_{i}"
+        
+        cols = st.columns([3, 1, 1])
+        with cols[0]:
+            members = st.multiselect(
+                f"Group {i} members",
+                calculator.family_members,
+                default=calculator.plan_groups.get(group_key, {}).get("members", []),
+                key=f"plan_group_{i}_members"
+            )
+        with cols[1]:
+            total_cost = st.number_input(
+                f"Group {i} total",
+                value=float(calculator.plan_groups.get(group_key, {}).get("total_cost", 50.0)),
+                step=1.0, min_value=0.0,
+                key=f"plan_group_{i}_total"
+            )
+        with cols[2]:
+            if st.button(f"Remove Group {i}", key=f"remove_group_{i}"):
+                if group_key in calculator.plan_groups:
+                    del calculator.plan_groups[group_key]
+                    st.rerun()
+        
+        if members:
+            plan_groups[group_key] = {
+                "members": members,
+                "total_cost": total_cost,
+                "cost_per_member": total_cost / len(members) if members else 0.0
+            }
+    
+    # Add new group button
+    if st.button("Add New Plan Group"):
+        new_key = f"group_{int(num_groups) + 1}"
+        calculator.plan_groups[new_key] = {"members": [], "total_cost": 0.0, "cost_per_member": 0.0}
+        st.rerun()
+    
+    return plan_groups
+
 def display_bill_configuration(calculator) -> None:
     """Display and allow modification of T-Mobile bill configuration with enhanced UX"""
 
@@ -959,18 +1031,7 @@ def display_bill_configuration(calculator) -> None:
 
         with col1:
             st.subheader("Family Plan Groups")
-            group_one_total = st.number_input(
-                "Group 1 Total",
-                value=float(calculator.plan_groups["group_one"]["total_cost"]),
-                step=1.0, min_value=0.0,
-                help="Total cost for Group 1 plan members"
-            )
-            group_two_total = st.number_input(
-                "Group 2 Total",
-                value=float(calculator.plan_groups["group_two"]["total_cost"]),
-                step=1.0, min_value=0.0,
-                help="Total cost for Group 2 plan members"
-            )
+            plan_groups = display_plan_groups_editor(calculator)
 
         with col2:
             st.subheader("T-Mobile Discount Configuration")
@@ -1047,25 +1108,27 @@ def display_bill_configuration(calculator) -> None:
         # Update configuration
         if st.form_submit_button("Update T-Mobile Configuration"):
             try:
+                # Build plan groups from the editor result
+                plan_groups_config = {}
+                for group_key, group_data in plan_groups.items():
+                    plan_groups_config[group_key] = {
+                        "members": group_data["members"],
+                        "total_cost": group_data["total_cost"],
+                        "cost_per_member": group_data["cost_per_member"]
+                    }
+                
                 new_config = {
                     "family_members": calculator.family_members,
                     "phone_numbers": calculator.phone_numbers,
-                    "plan_groups": {
-                        "group_one": {
-                            "members": calculator.plan_groups["group_one"]["members"],
-                            "total_cost": group_one_total
-                        },
-                        "group_two": {
-                            "members": calculator.plan_groups["group_two"]["members"],
-                            "total_cost": group_two_total
-                        }
-                    },
+                    "plan_groups": plan_groups_config,
                     "discounts_config": {
                         "auto_pay": auto_pay,
                         "legacy_tmobile_perk": tmobile_perk,
                         "legacy_tmobile_perk_members": calculator.discounts_config.get("legacy_tmobile_perk_members", []),
                         "line_on_us": line_on_us,
-                        "line_on_us_members": calculator.discounts_config.get("line_on_us_members", [])
+                        "line_on_us_members": calculator.discounts_config.get("line_on_us_members", []),
+                        "multi_line_discount": calculator.discounts_config.get("multi_line_discount", 0.0),
+                        "multi_line_discount_members": calculator.discounts_config.get("multi_line_discount_members", [])
                     },
                     "equipment_config": {
                         "iphone_16_installment": iphone_installment,
