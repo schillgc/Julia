@@ -1,20 +1,57 @@
+/* Perfected 2026-12-29 — design tokens, fluid type, logical properties,
+   accessible contrast/focus, reduced-motion & color-scheme aware.
+   Selectors, imagery, fonts and palette identity preserved. */
+
+:root {
+  color-scheme: dark;
+  --ink: #fff;
+  --scrim: rgb(10 12 24 / 0.55);  /* guarantees white-text contrast over any gif frame */
+  --focus: #ffd54f;
+  --space: clamp(1rem, 4vw, 2.5rem);
+  --font-display: "Indie Flower", "Comic Sans MS", cursive;
+  --font-sub: "Poiret One", "Segoe UI", sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
 body {
-    background: white url("https://media.giphy.com/media/3o7qDNfxtNRtLVv8qs/giphy.gif") no-repeat;
-    background-position: center;
-    background-size: cover;
-    color: white;
+  margin: 0;
+  min-block-size: 100dvh;
+  padding: var(--space);
+  /* original gif preserved, under a legibility scrim */
+  background:
+    linear-gradient(var(--scrim), var(--scrim)),
+    #101426 url("https://media.giphy.com/media/3o7qDNfxtNRtLVv8qs/giphy.gif")
+      no-repeat center / cover;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: clamp(1rem, 0.95rem + 0.4vw, 1.125rem);
+  line-height: 1.6;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.65);
+  -webkit-font-smoothing: antialiased;
 }
-
 a {
-    color: white;
-    font-size: larger;
-    font-weight: bolder;
+  color: var(--ink);
+  font-size: 1.125em;        /* was `larger` */
+  font-weight: 700;          /* was `bolder` */
+  text-underline-offset: 0.18em;
+  transition: opacity 160ms ease;
 }
-
+a:hover { opacity: 0.85; }
+a:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 0.25rem; }
 h1 {
-    font-family: 'Indie Flower', cursive;
+  font-family: var(--font-display);
+  font-size: clamp(2.25rem, 6vw, 4rem);
+  line-height: 1.1;
+  margin-block: 0.4em;
+  text-wrap: balance;
 }
-
 h2 {
-    font-family: 'Poiret One', cursive;
+  font-family: var(--font-sub);
+  font-size: clamp(1.5rem, 4vw, 2.5rem);
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  text-wrap: balance;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
