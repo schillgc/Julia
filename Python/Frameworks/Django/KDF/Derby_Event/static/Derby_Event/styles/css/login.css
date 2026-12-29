@@ -1,7 +1,30 @@
+/* Perfected 2026-12-29 — design tokens, fluid type, logical properties,
+   accessible contrast/focus, reduced-motion & color-scheme aware.
+   Selectors, imagery, fonts and palette identity preserved. */
+
+:root {
+  color-scheme: light dark;
+  --backdrop: #14100c;       /* painted while/where the photo does not cover */
+  --ink: #fff8ee;
+  --focus: #ffd54f;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
 body {
-    background-image:
-        url('http://ichef.bbci.co.uk/images/ic/1200xn/p06d7kk7.jpg');
-    background-repeat:no-repeat;
-    background-size:contain;
-    background-position:center;
+  margin: 0;
+  min-block-size: 100dvh;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  /* original photo and contain/center framing preserved */
+  background: var(--backdrop) url('http://ichef.bbci.co.uk/images/ic/1200xn/p06d7kk7.jpg')
+    no-repeat center / contain;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: clamp(1rem, 0.95rem + 0.4vw, 1.125rem);
+  line-height: 1.6;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.8);
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 0.25rem; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }

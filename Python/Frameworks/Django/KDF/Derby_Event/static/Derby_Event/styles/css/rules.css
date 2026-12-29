@@ -1,11 +1,39 @@
-body > article > center > div > div {
-    font-family: 'Calligraffitti', cursive;
-    font-size: 48px;
-    color: hotpink;
-}
+/* Perfected 2026-12-29 — design tokens, fluid type, logical properties,
+   accessible contrast/focus, reduced-motion & color-scheme aware.
+   Selectors, imagery, fonts and palette identity preserved. */
 
+:root {
+  color-scheme: light;
+  --pink: #c2185b;           /* original hotpink, deepened for AA on light ground */
+  --gold-ink: #6e5200;       /* original gold, deepened for AA */
+  --panel: rgb(255 251 240 / 0.94);
+  --shadow: 0 12px 32px rgb(60 40 0 / 0.18);
+  --font-display: "Calligraffitti", "Segoe Script", cursive;
+  --font-rules: "Fontdiner Swanky", Georgia, serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body > article > center > div > div {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 7vw, 3rem);   /* was fixed 48px */
+  line-height: 1.15;
+  color: var(--pink);
+  text-wrap: balance;
+  padding-inline: clamp(1rem, 4vw, 2rem);
+}
 #list_of_rules {
-    font-family: 'Fontdiner Swanky', cursive;
-    font-size: 23px;
-    color: gold;
+  font-family: var(--font-rules);
+  font-size: clamp(1.125rem, 1rem + 1vw, 1.4375rem);  /* was fixed 23px */
+  line-height: 1.75;
+  color: var(--gold-ink);
+  background: var(--panel);
+  max-inline-size: 62ch;
+  margin-inline: auto;
+  padding-block: clamp(1rem, 3.5vw, 2rem);
+  padding-inline: clamp(1.25rem, 5vw, 2.75rem);
+  border-radius: 1rem;
+  box-shadow: var(--shadow);
+}
+:focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; border-radius: 0.25rem; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
