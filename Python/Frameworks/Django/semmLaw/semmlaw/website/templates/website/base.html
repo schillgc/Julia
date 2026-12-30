@@ -29,11 +29,19 @@
     <footer>
       <section class="justify-content-xs-center" id="trailer">
         <small>&copy;
-          <time>
-            <script type="text/javascript">
-              document.write(new Date().getFullYear());
-            </script>
-          </time>
+          <time id="copyright-year"></time>
+          <script>
+            // textContent instead of document.write (which blocks parsing
+            // and is ignored/deferred unpredictably by modern browsers).
+            (() => {
+              const year = new Date().getFullYear();
+              const time = document.getElementById("copyright-year");
+              if (time) {
+                time.textContent = String(year);
+                time.setAttribute("datetime", String(year));
+              }
+            })();
+          </script>
         </small>
       </section>
     </footer>
